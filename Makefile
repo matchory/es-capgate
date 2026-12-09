@@ -52,7 +52,7 @@ actionlint:
 zizmor:
 	@v=$$($(ZIZMOR) --version | awk '{ print $$2 }'); [ "$$v" = "$(ZIZMOR_VERSION)" ] || \
 		echo "warning: zizmor $$v here, $(ZIZMOR_VERSION) in CI; findings may differ" >&2
-	$(ZIZMOR) --pedantic .github/workflows
+	$(ZIZMOR) --pedantic .
 
 ## zizmor-version: the zizmor version CI installs
 zizmor-version:
