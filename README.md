@@ -1,7 +1,6 @@
 # es-capgate
 
 [![CI](https://github.com/matchory/es-capgate/actions/workflows/ci.yml/badge.svg)](https://github.com/matchory/es-capgate/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/matchory/es-capgate/actions/workflows/codeql.yml/badge.svg)](https://github.com/matchory/es-capgate/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/matchory/es-capgate/badge)](https://scorecard.dev/viewer/?uri=github.com/matchory/es-capgate)
 [![SLSA 3](https://slsa.dev/images/gh-badge-level3.svg)](#verifying-a-release)
 [![Go Reference](https://pkg.go.dev/badge/github.com/matchory/es-capgate.svg)](https://pkg.go.dev/github.com/matchory/es-capgate)
