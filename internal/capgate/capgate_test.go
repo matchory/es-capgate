@@ -82,6 +82,7 @@ func basic(user, pass string) string {
 	return r.Header.Get("Authorization")
 }
 
+// Guards: G1, G3
 func TestRunAsFromGrant(t *testing.T) {
 	up := newUpstream(t)
 	g := newGate(t, up, false, nil)
@@ -90,7 +91,7 @@ func TestRunAsFromGrant(t *testing.T) {
 		loginHeader:              {"ada@example.com"},
 		"Tailscale-User-Name":    {"Ada"},
 		"Authorization":          {basic("someone", "else")},
-		"Es-Security-Runas-User": {"operator_admin"},
+		"Es-Security-Runas-User": {"operator_admin", "operator"},
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
@@ -111,6 +112,7 @@ func TestRunAsFromGrant(t *testing.T) {
 	}
 }
 
+// Guards: G1
 func TestPrecedence(t *testing.T) {
 	up := newUpstream(t)
 	g := newGate(t, up, false, nil)
@@ -125,6 +127,7 @@ func TestPrecedence(t *testing.T) {
 	}
 }
 
+// Guards: G1, G2
 func TestRefusals(t *testing.T) {
 	cases := map[string]http.Header{
 		"no header":                     {},
@@ -162,6 +165,7 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// Guards: G1, G3
 func TestPassThrough(t *testing.T) {
 	up := newUpstream(t)
 	g := newGate(t, up, true, nil)
@@ -192,6 +196,7 @@ func TestPassThrough(t *testing.T) {
 	}
 }
 
+// Guards: G4
 func TestLogLine(t *testing.T) {
 	up := newUpstream(t)
 	var logs bytes.Buffer
@@ -200,6 +205,7 @@ func TestLogLine(t *testing.T) {
 		capabilitiesHeader: {caps("operator")},
 		loginHeader:        {"ada@example.com"},
 		"X-Forwarded-For":  {"10.0.0.9, 100.64.0.7"},
+		"Authorization":    {basic("someone", "client-pw")},
 	})
 	do(g, http.Header{capabilitiesHeader: {caps("elastic")}})
 
@@ -222,8 +228,10 @@ func TestLogLine(t *testing.T) {
 	if refused["mode"] != "refused" || refused["status"] != float64(403) || !strings.Contains(refused["reason"].(string), "elastic") {
 		t.Errorf("refusal logged as %v", refused)
 	}
-	if strings.Contains(logs.String(), "s3cret") || strings.Contains(logs.String(), "q=x") {
-		t.Error("log holds the password or the query string")
+	for _, secret := range []string{"s3cret", basic("someone", "client-pw"), "q=x"} {
+		if strings.Contains(logs.String(), secret) {
+			t.Errorf("log holds %q", secret)
+		}
 	}
 }
 

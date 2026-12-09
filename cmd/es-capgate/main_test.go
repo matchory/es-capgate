@@ -3,10 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -74,8 +79,12 @@ func get(t *testing.T, sock string) (int, string) {
 }
 
 // TestEndToEnd runs the gate on a Unix socket in front of a TLS upstream
-// that, like the cluster, offers only the hybrid post-quantum group.
+// that, like the cluster, offers only the hybrid post-quantum group. A proxy
+// in the environment must not divert it.
+//
+// Guards: G5, G6
 func TestEndToEnd(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	var gotUser, gotRunAs string
 	up := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUser, _, _ = r.BasicAuth()
@@ -174,4 +183,62 @@ func TestVersionFromBuildInfo(t *testing.T) {
 			t.Errorf("resolveVersion(%q, %q) = %q, want %q", tc.linked, tc.module, got, tc.want)
 		}
 	}
+}
+
+// TestUpstreamTLS checks the gate refuses an upstream -ca-file does not
+// vouch for, and one that cannot speak TLS 1.3.
+//
+// Guards: G5
+func TestUpstreamTLS(t *testing.T) {
+	trusted := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(trusted.Close)
+	// httptest's servers share one certificate; this one has its own.
+	other := httptest.NewUnstartedServer(http.NotFoundHandler())
+	other.TLS = &tls.Config{Certificates: []tls.Certificate{selfSigned(t)}}
+	other.StartTLS()
+	t.Cleanup(other.Close)
+	old := httptest.NewUnstartedServer(http.NotFoundHandler())
+	old.TLS = &tls.Config{MaxVersion: tls.VersionTLS12}
+	old.StartTLS()
+	t.Cleanup(old.Close)
+
+	for name, up := range map[string]*httptest.Server{"other CA": other, "TLS 1.2": old} {
+		t.Run(name, func(t *testing.T) {
+			o := fixture(t, trusted)
+			o.upstream = up.URL
+			logger := slog.New(slog.DiscardHandler)
+			gate, err := build(&o, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- serve(ctx, o.socket, gate, logger) }()
+			if status, body := get(t, o.socket); status != http.StatusBadGateway {
+				t.Errorf("status %d, want 502: %s", status, body)
+			}
+			cancel()
+			<-done
+		})
+	}
+}
+
+// selfSigned is a certificate for 127.0.0.1 that no other test trusts.
+func selfSigned(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }

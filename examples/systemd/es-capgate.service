@@ -1,0 +1,70 @@
+# An example unit for es-capgate. Copy it to /etc/systemd/system/, replace
+# the upstream, capability and users, and put the gate's Elasticsearch
+# password and the cluster's CA certificate where LoadCredential reads them,
+# readable by root only.
+#
+# The trust model rests on RuntimeDirectoryMode=0700: the socket's directory
+# belongs to the gate's user, so root (tailscaled) and the gate reach it and
+# no other local user does. See SECURITY.md, E1.
+
+[Unit]
+Description=es-capgate: Tailscale app capability to Elasticsearch run_as
+Documentation=https://github.com/matchory/es-capgate
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/es-capgate \
+    -socket /run/es-capgate/http.sock \
+    -upstream https://node.example.ts.net:9200 \
+    -ca-file ${CREDENTIALS_DIRECTORY}/ca.crt \
+    -username capgate \
+    -password-file ${CREDENTIALS_DIRECTORY}/password \
+    -capability example.com/cap/es \
+    -users admin,reader,indexer
+Restart=on-failure
+RestartSec=2s
+
+# A user of its own, which owns the socket's directory and nothing else.
+DynamicUser=yes
+RuntimeDirectory=es-capgate
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# Readable in ${CREDENTIALS_DIRECTORY} by this service only.
+LoadCredential=password:/etc/es-capgate/password
+LoadCredential=ca.crt:/etc/es-capgate/ca.crt
+
+# Sandboxing. The gate needs a Unix socket, outbound TCP to Elasticsearch
+# and nothing else.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

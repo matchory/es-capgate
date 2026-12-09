@@ -85,12 +85,15 @@ jobs:
 
       # One .deb per architecture around the binary above, for the apt
       # repository at deb.matchory.net. After the SBOM, so the SBOM describes
-      # the binaries only. nfpm is pinned in go.mod's tool block.
+      # the binaries only. nfpm is pinned in go.mod's tool block; the commit
+      # time as SOURCE_DATE_EPOCH makes the packages reproducible.
       - name: Build Debian packages
         id: deb
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
           for arch in amd64 arm64; do
             ARCH="${arch}" VERSION="${TAG#v}" go tool nfpm package \
               --packager deb --config nfpm.yaml \

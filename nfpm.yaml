@@ -6,6 +6,7 @@ name: es-capgate
 arch: ${ARCH}
 platform: linux
 version: ${VERSION}
+vendor: Matchory GmbH
 maintainer: Matchory GmbH <engineering@matchory.com>
 description: Reverse proxy that maps a Tailscale app capability to an Elasticsearch user (run_as)
 homepage: https://github.com/matchory/es-capgate
@@ -17,3 +18,7 @@ contents:
     expand: true
     file_info:
       mode: 0755
+  - src: LICENSE
+    dst: /usr/share/doc/es-capgate/copyright
+    file_info:
+      mode: 0644

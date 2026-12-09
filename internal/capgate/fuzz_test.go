@@ -11,6 +11,7 @@ import (
 // FuzzResolve feeds arbitrary capability headers to resolve. Whatever the
 // header holds, resolve must not panic, must only ever name a user on the
 // allowlist, and must refuse when serve's header is followed by a second one.
+// Guards: G1, G2
 func FuzzResolve(f *testing.F) {
 	for _, seed := range []string{
 		"",
