@@ -68,11 +68,27 @@ jobs:
               -ldflags="-s -w -X main.version=${TAG}" \
               -o "dist/es-capgate-linux-${arch}" ./cmd/es-capgate
           done
-          reported=$(dist/es-capgate-linux-amd64 -version)
-          case "${reported}" in
-            "es-capgate ${TAG} "*) ;;
-            *) echo "::error::the binary reports \"${reported}\", not ${TAG}"; exit 1 ;;
-          esac
+
+      # Each binary must report the tag. The arm64 one runs under qemu-user,
+      # from Ubuntu's archive: the runner is amd64.
+      - name: Check the reported versions
+        id: check-versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends qemu-user
+          for arch in amd64 arm64; do
+            case "${arch}" in
+              amd64) run= ;;
+              arm64) run=qemu-aarch64 ;;
+            esac
+            reported=$(${run} "dist/es-capgate-linux-${arch}" -version)
+            case "${reported}" in
+              "es-capgate ${TAG} "*) echo "${arch}: ${reported}" ;;
+              *) echo "::error::the ${arch} binary reports \"${reported}\", not ${TAG}"; exit 1 ;;
+            esac
+          done
 
       - name: SBOM
         id: sbom

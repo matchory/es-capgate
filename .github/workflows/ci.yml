@@ -71,24 +71,20 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The version the Makefile pins.
-      - name: actionlint
-        id: actionlint
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-
       # zizmor's own action is composite and installs it the same way, so
-      # there is nothing to win by spending an allowlist entry on it.
+      # there is nothing to win by spending an allowlist entry on it. The
+      # version comes from the Makefile, like every linter's.
       - name: Install zizmor
         id: install-zizmor
-        run: pipx install zizmor==1.33.1
+        run: pipx install "zizmor==$(make -s zizmor-version)"
 
-      # Online, so an action that turns known-bad fails a run. The version
-      # is pinned, which keeps rule drift out.
-      - name: zizmor
-        id: zizmor
+      # actionlint through go run, zizmor online, so an action that turns
+      # known-bad fails a run.
+      - name: Lint workflows
+        id: lint-workflows
         env:
           GH_TOKEN: ${{ github.token }}
-        run: zizmor --pedantic --format=github .github/workflows
+        run: make lint-workflows ZIZMOR_FLAGS=--format=github
 
   test:
     name: Test
