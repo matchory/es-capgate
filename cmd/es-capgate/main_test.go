@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,27 +57,40 @@ func fixture(t *testing.T, up *httptest.Server) options {
 // while the gate starts.
 func get(t *testing.T, sock string) (int, string) {
 	t.Helper()
-	client := &http.Client{Transport: &http.Transport{
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://gate/", http.NoBody)
+	req.Header.Set("Tailscale-App-Capabilities", `{"example.com/cap/es":[{"user":"operator"}]}`)
+	resp, err := waitFor(t, socketClient(sock), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	return resp.StatusCode, string(body)
+}
+
+// socketClient dials the gate's Unix socket whatever the URL says.
+func socketClient(sock string) *http.Client {
+	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", sock)
 		},
 	}}
+}
+
+// waitFor sends req, retrying while the gate starts listening.
+func waitFor(t *testing.T, client *http.Client, req *http.Request) (*http.Response, error) {
+	t.Helper()
 	var lastErr error
 	for range 50 {
-		req, _ := http.NewRequest(http.MethodGet, "http://gate/", http.NoBody)
-		req.Header.Set("Tailscale-App-Capabilities", `{"example.com/cap/es":[{"user":"operator"}]}`)
 		resp, err := client.Do(req)
 		if err == nil {
-			body, _ := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			return resp.StatusCode, string(body)
+			return resp, nil
 		}
 		lastErr = err
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal(lastErr)
-	return 0, ""
+	return nil, lastErr
 }
 
 // TestEndToEnd runs the gate on a Unix socket in front of a TLS upstream
@@ -262,5 +277,63 @@ func TestUpstreamTransport(t *testing.T) {
 	if c == nil || c.RootCAs != roots || c.InsecureSkipVerify || c.MinVersion != tls.VersionTLS13 ||
 		!slices.Equal(c.CurvePreferences, []tls.CurveID{tls.X25519MLKEM768}) {
 		t.Errorf("TLS config %+v, want TLS 1.3, X25519MLKEM768 only, -ca-file roots", c)
+	}
+}
+
+// TestLogLinesCannotBeForged sends values a caller controls, each holding a
+// newline followed by a JSON object, through the gate's real logger: every
+// record stays one line, and nothing the caller sent becomes a field.
+//
+// Guards: G4
+func TestLogLinesCannotBeForged(t *testing.T) {
+	up := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(up.Close)
+	o := fixture(t, up)
+	var logs bytes.Buffer
+	logger := newLogger(&logs)
+	gate, err := build(&o, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, o.socket, gate, logger) }()
+
+	const forged = `{"forged":true}`
+	client := socketClient(o.socket)
+	for _, tc := range []struct{ path, caps string }{
+		// The path, decoded: /x\n{"forged":true}
+		{"/x%0A" + url.PathEscape(forged), `{"example.com/cap/es":[{"user":"operator"}]}`},
+		// The refusal reason quotes the unknown user, newline and all.
+		{"/", `{"example.com/cap/es":[{"user":"x\n` + strings.ReplaceAll(forged, `"`, `\"`) + `"}]}`},
+	} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://gate"+tc.path, http.NoBody)
+		req.Header.Set("Tailscale-App-Capabilities", tc.caps)
+		resp, err := waitFor(t, client, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	requests := 0
+	for line := range strings.Lines(logs.String()) {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log line is not one JSON record: %q", line)
+		}
+		if _, ok := record["forged"]; ok {
+			t.Errorf("caller-controlled value became a field: %q", line)
+		}
+		if record["msg"] == "request" {
+			requests++
+		}
+	}
+	if requests != 2 {
+		t.Errorf("%d request records, want 2:\n%s", requests, logs.String())
 	}
 }

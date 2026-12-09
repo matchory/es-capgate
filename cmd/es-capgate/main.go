@@ -77,7 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	logger := slog.New(slog.NewJSONHandler(stdout, nil))
+	logger := newLogger(stdout)
 	logger.Info("starting", slog.String("version", v))
 	gate, err := build(&o, logger)
 	if err != nil {
@@ -92,6 +92,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// newLogger writes one JSON object per line. JSON escapes newlines and
+// control characters in the values a caller controls (path, login, the
+// refusal reason), so a caller cannot start a log line of their own.
+func newLogger(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, nil))
 }
 
 // resolveVersion prefers the version the linker set, then the module version
