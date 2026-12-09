@@ -51,8 +51,10 @@ linters:
     - funcorder
     # Requires every struct field initialized at every literal. Conflicts
     # with Go's zero-value idiom (defaults are meaningful). The existing
-    # per-type excludes here would need to grow indefinitely.
+    # per-type excludes here would need to grow indefinitely. exhaustruct_v5
+    # is its successor under a new name, disabled for the same reason.
     - exhaustruct
+    - exhaustruct_v5
     # Blanket-bans package globals. Test seams (var triggerNow = time.Now),
     # immutable lookup maps, and sentinel errors are legitimate; the
     # //nolint:gochecknoglobals churn dominates the signal.
@@ -92,10 +94,8 @@ linters:
       disabled-checks:
         - unnamedResult
         - whyNoLint
-        # Flags 176-byte Handlers value receiver. The struct is shared
-        # across http.HandlerFunc methods and constructed once in main;
-        # the "huge param" copy happens on a non-hot path (per-handler
-        # registration), not per-request.
+        # Flags capgate.New taking Config by value. It runs once at start;
+        # a value keeps the caller's config from changing under the Gate.
         - hugeParam
 
     revive:
@@ -128,10 +128,9 @@ linters:
 
     govet:
       enable-all: true
-      # fieldalignment fights the codebase's deliberate field ordering
-      # (pointer/interface fields first to shrink the GC pointer-scan
-      # window — search for "GC pointer-scan window" in the source). Pure
-      # alignment-padding optimization isn't worth losing that signal.
+      # fieldalignment would order struct fields by size rather than by
+      # meaning. The structs here are built once or per request; the
+      # padding it saves is not worth the readability.
       disable:
         - fieldalignment
       settings:
@@ -228,7 +227,9 @@ formatters:
       local-prefixes:
         - github.com/matchory/es-capgate
     gofumpt:
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true
 
 output:
   formats:
