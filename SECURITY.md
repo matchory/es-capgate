@@ -63,13 +63,16 @@ with no grant), every header Elasticsearch reads an identity from
 forwarding, however many times each appears. Go's HTTP server
 canonicalizes header names, so their case does not matter.
 
-### G4: The gate's credential and the request's query stay out of the log
+### G4: The log holds no secrets, and callers cannot forge its lines
 
 Attackers: a reader of the gate's log.
 Assumes: none.
 
 The per-request log line holds neither the gate's password nor any
-`Authorization` value, nor the query string or body of the request.
+`Authorization` value, nor the query string or body of the request. Each
+record is one JSON object on one line: values the caller controls (path,
+login, the user a refused grant names) are escaped, so a caller cannot
+start a line of their own.
 
 ### G5: The gate talks only to the Elasticsearch `-ca-file` vouches for
 
