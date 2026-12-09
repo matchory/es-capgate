@@ -77,17 +77,19 @@ jobs:
         id: actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
+      # zizmor's own action is composite and installs it the same way, so
+      # there is nothing to win by spending an allowlist entry on it.
+      - name: Install zizmor
+        id: install-zizmor
+        run: pipx install zizmor==1.33.1
+
+      # Online, so an action that turns known-bad fails a run. The version
+      # is pinned, which keeps rule drift out.
       - name: zizmor
         id: zizmor
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          version: 1.33.1
-          persona: pedantic
-          # Inline annotations on the pull request.
-          annotations: true
-          # Findings fail the job here; code scanning would need a token
-          # fork pull requests do not get.
-          advanced-security: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --pedantic --format=github .github/workflows
 
   test:
     name: Test
