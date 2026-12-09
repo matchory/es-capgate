@@ -71,20 +71,25 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # zizmor's own action is composite and installs it the same way, so
-      # there is nothing to win by spending an allowlist entry on it. The
-      # version comes from the Makefile, like every linter's.
-      - name: Install zizmor
-        id: install-zizmor
-        run: pipx install "zizmor==$(make -s zizmor-version)"
+      - name: actionlint
+        id: actionlint
+        run: make actionlint
 
-      # actionlint through go run, zizmor online, so an action that turns
-      # known-bad fails a run.
-      - name: Lint workflows
-        id: lint-workflows
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: make lint-workflows ZIZMOR_FLAGS=--format=github
+      # The version the Makefile pins, so local and CI runs agree.
+      - name: zizmor version
+        id: zizmor-version
+        run: echo "version=$(make -s zizmor-version)" >> "$GITHUB_OUTPUT"
+
+      # Findings fail the job and annotate the pull request. Code scanning
+      # would need security-events, which pull requests from forks lack.
+      - name: zizmor
+        id: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: ${{ steps.zizmor-version.outputs.version }}
+          persona: pedantic
+          advanced-security: false
+          annotations: true
 
   test:
     name: Test
