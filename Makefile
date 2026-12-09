@@ -17,7 +17,7 @@ ZIZMOR        ?= zizmor
 
 FUZZTIME ?= 1m
 
-.PHONY: all build test cover lint fmt vuln fuzz deb check clean
+.PHONY: all build test cover lint lint-go fmt vuln fuzz deb check clean
 
 all: build
 
@@ -36,10 +36,13 @@ cover:
 	go tool cover -html=coverage.out -o coverage.html
 
 ## lint: Go code, workflows
-lint:
-	$(GOLANGCI_LINT) run ./...
+lint: lint-go
 	$(ACTIONLINT)
 	$(ZIZMOR) --pedantic .github/workflows
+
+## lint-go: Go code only
+lint-go:
+	$(GOLANGCI_LINT) run $(GOLANGCI_LINT_FLAGS) ./...
 
 ## fmt: format Go code in place
 fmt:
