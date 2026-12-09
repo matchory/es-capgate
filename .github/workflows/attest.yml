@@ -1,0 +1,50 @@
+# The trusted signer for the release binaries. release.yml calls it once the
+# build job has uploaded them; it attests them and runs nothing else. The
+# build never holds the signing identity, so it cannot forge provenance
+# (SLSA Build L3), and a verifier pins this file as the signer:
+#
+#   gh attestation verify es-capgate-linux-amd64 --repo matchory/es-capgate \
+#     --signer-workflow matchory/es-capgate/.github/workflows/attest.yml
+#
+# Keep it free of checkouts, local actions and builds: everything it runs is
+# part of what the signature vouches for.
+name: Attest
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Name of this run's artifact that holds the binaries and their SBOM
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  attest:
+    name: Attest binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # Sigstore signing identity
+      attestations: write # store the attestations
+    steps:
+      - name: Download binaries
+        id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+
+      - name: Attest provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/es-capgate-linux-*
+
+      - name: Attest SBOM
+        id: sbom
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist/es-capgate-linux-*
+          sbom-path: dist/es-capgate.spdx.json

@@ -1,0 +1,53 @@
+name: Vulnerabilities
+
+# CI's govulncheck gates a change; this run catches advisories published
+# after it, against main, and keeps them in code scanning.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "15 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per ref at a time; a newer one supersedes a queued one.
+concurrency:
+  group: govulncheck-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload the findings
+    steps:
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # With -format sarif, govulncheck reports without failing; code
+      # scanning opens an alert per finding.
+      - name: govulncheck
+        id: govulncheck
+        run: go tool govulncheck -format sarif ./... > govulncheck.sarif
+
+      - name: Upload findings
+        id: upload-sarif
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: govulncheck.sarif
+          category: govulncheck

@@ -1,0 +1,25 @@
+# The .deb the release workflow builds per architecture from the binary in
+# dist/, for the apt repository at deb.matchory.net. It holds the binary and
+# its licence only: the service needs site-specific flags, so the unit is an
+# example to adapt (examples/systemd), not part of the package.
+#   ARCH=amd64 VERSION=0.1.0 nfpm package --packager deb --config nfpm.yaml
+name: es-capgate
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+vendor: Matchory GmbH
+maintainer: Matchory GmbH <engineering@matchory.com>
+description: Reverse proxy that maps a Tailscale app capability to an Elasticsearch user (run_as)
+homepage: https://github.com/matchory/es-capgate
+license: MIT
+section: net
+contents:
+  - src: dist/es-capgate-linux-${ARCH}
+    dst: /usr/bin/es-capgate
+    expand: true
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/doc/es-capgate/copyright
+    file_info:
+      mode: 0644
