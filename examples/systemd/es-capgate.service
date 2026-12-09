@@ -18,9 +18,9 @@ Type=exec
 ExecStart=/usr/bin/es-capgate \
     -socket /run/es-capgate/http.sock \
     -upstream https://node.example.ts.net:9200 \
-    -ca-file ${CREDENTIALS_DIRECTORY}/ca.crt \
+    -ca-file %d/ca.crt \
     -username capgate \
-    -password-file ${CREDENTIALS_DIRECTORY}/password \
+    -password-file %d/password \
     -capability example.com/cap/es \
     -users admin,reader,indexer
 Restart=on-failure
@@ -32,7 +32,7 @@ RuntimeDirectory=es-capgate
 RuntimeDirectoryMode=0700
 UMask=0077
 
-# Readable in ${CREDENTIALS_DIRECTORY} by this service only.
+# Readable in the credentials directory (%d) by this service only.
 LoadCredential=password:/etc/es-capgate/password
 LoadCredential=ca.crt:/etc/es-capgate/ca.crt
 

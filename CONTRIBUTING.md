@@ -32,16 +32,20 @@ runs the gate on a real socket in front of a TLS 1.3 upstream.
   listed guarantee has none.
 - A fuzz failure leaves its input in `testdata/fuzz/`; commit it with the
   fix, as a regression test.
-- Add a line under `## [Unreleased]` in CHANGELOG.md for anything a user
-  would notice.
+- Add a line under `## [Unreleased]` in CHANGELOG.md, creating the section
+  at the top if there is none, for anything a user would notice.
 - Commit messages say what changed and why, in the imperative.
 
 ## Releasing
 
-Releases are cut from `main` by a maintainer. `v*` tags are protected by a
-ruleset (deb.matchory.net refuses packages from an unprotected tag).
+Releases are cut from `main` by a maintainer. A tag ruleset lets only
+maintainers create `v*` tags and forbids moving or deleting them: the
+release workflow and the attest workflow run from the tag's own commit, so
+whoever may create a tag decides what gets signed. deb.matchory.net also
+refuses packages from an unprotected tag.
 
-1. Rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z]` (add one if there is none), add its link at the bottom, and merge that.
+1. Rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z]`, add its link
+   at the bottom, and merge that.
 2. Check that the weekly fuzz run on `main` passed.
 3. Tag the merge commit and push the tag: `git tag -s vX.Y.Z && git push origin vX.Y.Z`.
 

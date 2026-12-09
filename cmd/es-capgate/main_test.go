@@ -79,12 +79,10 @@ func get(t *testing.T, sock string) (int, string) {
 }
 
 // TestEndToEnd runs the gate on a Unix socket in front of a TLS upstream
-// that, like the cluster, offers only the hybrid post-quantum group. A proxy
-// in the environment must not divert it.
+// that, like the cluster, offers only the hybrid post-quantum group.
 //
 // Guards: G5, G6
 func TestEndToEnd(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	var gotUser, gotRunAs string
 	up := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUser, _, _ = r.BasicAuth()
@@ -186,7 +184,8 @@ func TestVersionFromBuildInfo(t *testing.T) {
 }
 
 // TestUpstreamTLS checks the gate refuses an upstream -ca-file does not
-// vouch for, and one that cannot speak TLS 1.3.
+// vouch for, one whose certificate does not name the -upstream host, and one
+// that cannot speak TLS 1.3.
 //
 // Guards: G5
 func TestUpstreamTLS(t *testing.T) {
@@ -202,10 +201,12 @@ func TestUpstreamTLS(t *testing.T) {
 	old.StartTLS()
 	t.Cleanup(old.Close)
 
-	for name, up := range map[string]*httptest.Server{"other CA": other, "TLS 1.2": old} {
+	// httptest's certificate names 127.0.0.1, ::1 and example.com.
+	otherHost := strings.Replace(trusted.URL, "127.0.0.1", "localhost", 1)
+	for name, upstream := range map[string]string{"other CA": other.URL, "other host": otherHost, "TLS 1.2": old.URL} {
 		t.Run(name, func(t *testing.T) {
 			o := fixture(t, trusted)
-			o.upstream = up.URL
+			o.upstream = upstream
 			logger := slog.New(slog.DiscardHandler)
 			gate, err := build(&o, logger)
 			if err != nil {
@@ -241,4 +242,25 @@ func selfSigned(t *testing.T) tls.Certificate {
 		t.Fatal(err)
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// TestUpstreamTransport pins what TestUpstreamTLS cannot observe from
+// loopback: no proxy from the environment, -ca-file as the only roots, and
+// the post-quantum group as the only one offered.
+//
+// Guards: G5
+func TestUpstreamTransport(t *testing.T) {
+	roots := x509.NewCertPool()
+	tr, err := upstreamTransport(roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Proxy != nil {
+		t.Error("Proxy is set: HTTPS_PROXY would divert the upstream")
+	}
+	c := tr.TLSClientConfig
+	if c == nil || c.RootCAs != roots || c.InsecureSkipVerify || c.MinVersion != tls.VersionTLS13 ||
+		!slices.Equal(c.CurvePreferences, []tls.CurveID{tls.X25519MLKEM768}) {
+		t.Errorf("TLS config %+v, want TLS 1.3, X25519MLKEM768 only, -ca-file roots", c)
+	}
 }

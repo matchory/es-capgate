@@ -52,14 +52,20 @@ reach. Check that a file was built by this repository's release workflow
 from a tag, with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-# A binary from the releases page; its SBOM is attested the same way.
+# A binary from the releases page.
 gh attestation verify es-capgate-linux-amd64 --repo matchory/es-capgate \
   --signer-workflow matchory/es-capgate/.github/workflows/attest.yml \
   --source-ref "refs/tags/v0.1.0"
 
+# The binary's SBOM, attested about the binary.
+gh attestation verify es-capgate-linux-amd64 --repo matchory/es-capgate \
+  --signer-workflow matchory/es-capgate/.github/workflows/attest.yml \
+  --source-ref "refs/tags/v0.1.0" --predicate-type https://spdx.dev/Document/v2.3
+
 # A package; apt-get download es-capgate fetches the one apt would install.
 gh attestation verify es-capgate_0.1.0_amd64.deb --repo matchory/es-capgate \
-  --signer-workflow matchory/deb-repository/.github/workflows/attest.yml
+  --signer-workflow matchory/deb-repository/.github/workflows/attest.yml \
+  --source-ref "refs/tags/v0.1.0"
 ```
 
 `SHA256SUMS` on each release lists every asset.
@@ -128,8 +134,9 @@ user can reach.
 
 It refuses a request with two capability headers or a capability document
 that is not plain (malformed, or holding a name twice), drops every
-`Tailscale-*` header and any client `Authorization` and
-`es-security-runas-user` before forwarding, and answers refusals with an
+`Tailscale-*` header, any client `Authorization` and every header
+Elasticsearch reads an identity from (`es-security-runas-user`,
+`es-secondary-authorization`, `es-client-authentication`) before forwarding, and answers refusals with an
 Elasticsearch-shaped `security_exception` (403). [SECURITY.md](SECURITY.md)
 lists each guarantee with the test that checks it.
 

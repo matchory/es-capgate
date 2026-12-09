@@ -37,14 +37,13 @@ linters:
     # Flags Unix permission literals (0o660) and HTTP status thresholds as
     # "magic numbers." Constants don't make these clearer.
     - mnd
-    # Bans `fmt.Errorf("group %q has gid %d, want %d", ...)` in favour of
+    # Bans `fmt.Errorf("-ca-file %s: no certificates", ...)` in favour of
     # package-scoped sentinels. Useful when callers do `errors.Is`; the
     # human-readable one-shot errors here aren't compared.
     - err113
-    # Dogmatic about wrapping every stdlib error. Already excluded for
-    # project-internal calls (ignore-package-globs below); the remaining
-    # findings are top-of-function `os.MkdirAll` / `os.Stat` where wrapping
-    # adds the call's own name and nothing else.
+    # Dogmatic about wrapping every error from another package. The ones
+    # here come from os and net at the top of a step whose caller already
+    # names it; wrapping would add the call's own name and nothing else.
     - wrapcheck
     # Enforces exported-before-unexported method ordering. Logical grouping
     # (receiver methods near each other in protocol order) beats this.
@@ -212,7 +211,7 @@ linters:
           - thelper
           - tparallel
           - wsl_v5
-      # Entrypoint: allow init wiring.
+      # Entrypoint: printing to stdout and stderr is its job.
       - path: cmd/es-capgate/main\.go
         linters:
           - forbidigo

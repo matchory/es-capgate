@@ -92,6 +92,9 @@ func TestRunAsFromGrant(t *testing.T) {
 		"Tailscale-User-Name":    {"Ada"},
 		"Authorization":          {basic("someone", "else")},
 		"Es-Security-Runas-User": {"operator_admin", "operator"},
+		// Elasticsearch acts on these as identities of their own.
+		"Es-Secondary-Authorization": {basic("someone", "else")},
+		"Es-Client-Authentication":   {"SharedSecret x"},
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
@@ -103,7 +106,7 @@ func TestRunAsFromGrant(t *testing.T) {
 		t.Errorf("run_as = %q, want [dagster_datasets]", got)
 	}
 	for name := range up.last {
-		if strings.HasPrefix(name, "Tailscale-") {
+		if strings.HasPrefix(name, "Tailscale-") || name == "Es-Secondary-Authorization" || name == "Es-Client-Authentication" {
 			t.Errorf("forwarded %s", name)
 		}
 	}
@@ -170,15 +173,21 @@ func TestPassThrough(t *testing.T) {
 	up := newUpstream(t)
 	g := newGate(t, up, true, nil)
 	auth := basic("dagster_datasets", "pw")
-	rec := do(g, http.Header{"Authorization": {auth}, "Es-Security-Runas-User": {"operator_admin"}})
+	rec := do(g, http.Header{
+		"Authorization":              {auth},
+		"Es-Security-Runas-User":     {"operator_admin"},
+		"Es-Secondary-Authorization": {basic("operator_admin", "pw")},
+	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
 	if got := up.last.Get("Authorization"); got != auth {
 		t.Errorf("Authorization = %q, want the client's", got)
 	}
-	if got := up.last.Get(runAsHeader); got != "" {
-		t.Errorf("forwarded the client's run_as %q", got)
+	for _, name := range []string{runAsHeader, "Es-Secondary-Authorization"} {
+		if got := up.last.Get(name); got != "" {
+			t.Errorf("forwarded the client's %s %q", name, got)
+		}
 	}
 
 	// A grant wins over the client's own password.

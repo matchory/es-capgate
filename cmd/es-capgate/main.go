@@ -68,15 +68,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "es-capgate: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
+	v := version
 	if info, ok := debug.ReadBuildInfo(); ok {
-		version = resolveVersion(version, info.Main.Version)
+		v = resolveVersion(version, info.Main.Version)
 	}
 	if o.version {
-		fmt.Fprintf(stdout, "es-capgate %s (%s)\n", version, runtime.Version())
+		fmt.Fprintf(stdout, "es-capgate %s (%s)\n", v, runtime.Version())
 		return 0
 	}
 
 	logger := slog.New(slog.NewJSONHandler(stdout, nil))
+	logger.Info("starting", slog.String("version", v))
 	gate, err := build(&o, logger)
 	if err != nil {
 		fmt.Fprintf(stderr, "es-capgate: %v\n", err)
@@ -119,18 +121,9 @@ func build(o *options, logger *slog.Logger) (*capgate.Gate, error) {
 		return nil, fmt.Errorf("-password-file: %w", err)
 	}
 
-	transport, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return nil, errors.New("default transport is not an *http.Transport")
-	}
-	transport = transport.Clone()
-	transport.Proxy = nil
-	transport.MaxIdleConnsPerHost = 32
-	// The cluster offers TLS 1.3 with the hybrid post-quantum group only.
-	transport.TLSClientConfig = &tls.Config{
-		MinVersion:       tls.VersionTLS13,
-		RootCAs:          roots,
-		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	transport, err := upstreamTransport(roots)
+	if err != nil {
+		return nil, err
 	}
 
 	var users []string
@@ -149,6 +142,26 @@ func build(o *options, logger *slog.Logger) (*capgate.Gate, error) {
 		Users:       users,
 		PassThrough: o.passThrough,
 	})
+}
+
+// upstreamTransport is the client side of the connection to Elasticsearch:
+// direct, whatever the environment says about proxies, and verified against
+// roots alone.
+func upstreamTransport(roots *x509.CertPool) (*http.Transport, error) {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("default transport is not an *http.Transport")
+	}
+	transport = transport.Clone()
+	transport.Proxy = nil
+	transport.MaxIdleConnsPerHost = 32
+	// The cluster offers TLS 1.3 with the hybrid post-quantum group only.
+	transport.TLSClientConfig = &tls.Config{
+		MinVersion:       tls.VersionTLS13,
+		RootCAs:          roots,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}
+	return transport, nil
 }
 
 func serve(ctx context.Context, socket string, h http.Handler, logger *slog.Logger) error {
@@ -174,7 +187,7 @@ func serve(ctx context.Context, socket string, h http.Handler, logger *slog.Logg
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
-	logger.Info("listening", slog.String("socket", socket), slog.String("version", version))
+	logger.Info("listening", slog.String("socket", socket))
 
 	select {
 	case err := <-errc:

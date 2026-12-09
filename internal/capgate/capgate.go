@@ -30,6 +30,15 @@ const (
 	runAsHeader        = "Es-Security-Runas-User"
 )
 
+// identityHeaders are the headers besides Authorization that Elasticsearch
+// reads an identity from. None of them may come from the client: the gate's
+// credential and run_as are the only identity a forwarded request carries.
+var identityHeaders = []string{
+	runAsHeader,
+	"Es-Secondary-Authorization",
+	"Es-Client-Authentication",
+}
+
 // Config is what a Gate needs. Users is both the allowlist and the precedence
 // order: a caller whose grants name several users acts as the one listed
 // first.
@@ -186,7 +195,9 @@ func (g *Gate) rewrite(pr *httputil.ProxyRequest) {
 			pr.Out.Header.Del(name)
 		}
 	}
-	pr.Out.Header.Del(runAsHeader)
+	for _, name := range identityHeaders {
+		pr.Out.Header.Del(name)
+	}
 	if ok && d.mode == modePassThrough {
 		return
 	}

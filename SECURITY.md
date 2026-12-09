@@ -46,16 +46,22 @@ The gate answers 403 without contacting Elasticsearch, and does not fall
 back to another grant or to pass-through, when the request carries
 `Tailscale-App-Capabilities` more than once, when that header is not
 well-formed JSON or holds a name twice, or when any grant for `-capability`
-names a user `-users` does not list.
+names a user `-users` does not list. A header that holds no grant for
+`-capability` (absent, empty, `null`, or an empty list) is no grant, not an
+ambiguous one: it refuses, or passes through under `-pass-through`.
 
 ### G3: The client's own identity headers never reach Elasticsearch
 
-Attackers: any caller.
+Attackers: any caller, including one holding another Elasticsearch
+credential.
 Assumes: none.
 
 The gate removes the caller's `Authorization` (except under `-pass-through`
-with no grant), `es-security-runas-user`, and every `Tailscale-*` header
-before forwarding, whatever their case or number.
+with no grant), every header Elasticsearch reads an identity from
+(`es-security-runas-user`, `es-secondary-authorization`,
+`es-client-authentication`), and every `Tailscale-*` header before
+forwarding, however many times each appears. Go's HTTP server
+canonicalizes header names, so their case does not matter.
 
 ### G4: The gate's credential and the request's query stay out of the log
 
