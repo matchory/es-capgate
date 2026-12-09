@@ -1,35 +1,160 @@
-name: ci
+name: CI
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes the run before it; main runs to
+# the end, so every commit on it has a result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   lint:
+    name: Lint Go
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload the findings to code scanning
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+
+      - name: Setup Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+
+      # The version the Makefile pins, so local and CI runs agree.
+      - name: golangci-lint
+        id: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.11.3
+          version: v2.15.0
+          args: --output.text.path=stdout --output.sarif.path=golangci-lint.sarif
+
+      # Pull requests from forks get no security-events permission.
+      - name: Upload findings
+        id: upload-sarif
+        if: >-
+          !cancelled() && hashFiles('golangci-lint.sarif') != '' &&
+          (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: golangci-lint.sarif
+          category: golangci-lint
+
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The version the Makefile pins.
+      - name: actionlint
+        id: actionlint
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+      - name: zizmor
+        id: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          persona: pedantic
+          # Inline annotations on the pull request.
+          annotations: true
+          # Findings fail the job here; code scanning would need a token
+          # fork pull requests do not get.
+          advanced-security: false
 
   test:
+    name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+
+      - name: Setup Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race ./...
+
+      # Runs the fuzz seeds as ordinary tests too.
+      - name: Test
+        id: go-test
+        run: |
+          go tool gotestsum --format github-actions --junitfile "${RUNNER_TEMP}/junit.xml" -- \
+            -race -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Report test results
+        id: junit
+        if: ${{ !cancelled() }}
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
+        with:
+          report_paths: ${{ runner.temp }}/junit.xml
+          annotate_only: true
+          check_name: Test
+
+      # Informational only: no threshold.
+      - name: Coverage summary
+        id: coverage
+        if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
+        run: |
+          {
+            echo "### Coverage: $(go tool cover -func=coverage.out | awk 'END { print $NF }')"
+            echo
+            echo '| Function | Statements |'
+            echo '| --- | ---: |'
+            go tool cover -func=coverage.out |
+              awk '$1 != "total:" { sub("github.com/matchory/es-capgate/", "", $1); print "| `" $1 " " $2 "` | " $3 " |" }'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Fails on a reachable vulnerability; govulncheck.yml tracks the rest
+      # in code scanning. The version is pinned in go.mod's tool block.
+      - name: govulncheck
+        id: govulncheck
+        run: go tool govulncheck ./...

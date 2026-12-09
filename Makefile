@@ -12,6 +12,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 GOLANGCI_LINT_VERSION := v2.15.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 ACTIONLINT    ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+# zizmor is a Rust tool; CI runs 1.33.1 (ci.yml). Install it with uvx or brew.
 ZIZMOR        ?= zizmor
 
 FUZZTIME ?= 1m
