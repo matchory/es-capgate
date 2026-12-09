@@ -2,7 +2,7 @@ package capgate
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"net/http"
@@ -138,6 +138,11 @@ func TestRefusals(t *testing.T) {
 		"unknown beside ok":             {capabilitiesHeader: {caps("operator_admin", "elastic")}},
 		"grant without user":            {capabilitiesHeader: {`{"` + testCap + `":[{}]}`}},
 		"password without pass-through": {"Authorization": {basic("dagster_datasets", "pw")}},
+		"capability twice": {capabilitiesHeader: {
+			`{"` + testCap + `":[{"user":"elastic"}],"` + testCap + `":[{"user":"operator"}]}`,
+		}},
+		"user twice in a grant": {capabilitiesHeader: {`{"` + testCap + `":[{"user":"elastic","user":"operator"}]}`}},
+		"user in other case":    {capabilitiesHeader: {`{"` + testCap + `":[{"USER":"operator"}]}`}},
 	}
 	for name, h := range cases {
 		t.Run(name, func(t *testing.T) {

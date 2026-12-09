@@ -10,13 +10,14 @@ package capgate
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -109,7 +110,9 @@ func (g *Gate) resolve(h http.Header) (string, error) {
 	if len(values) == 0 || strings.TrimSpace(values[0]) == "" {
 		return "", errNoGrant
 	}
-	var caps map[string]json.RawMessage
+	// encoding/json/v2 refuses what v1 would quietly resolve: a duplicate
+	// name (which grant did the policy mean?) and a name in another case.
+	var caps map[string]jsontext.Value
 	if err := json.Unmarshal([]byte(values[0]), &caps); err != nil {
 		return "", errMalformed
 	}
@@ -239,12 +242,12 @@ func clientIP(r *http.Request) string {
 	if len(xff) == 0 {
 		return ""
 	}
-	parts := strings.Split(xff[len(xff)-1], ",")
-	ip := strings.TrimSpace(parts[len(parts)-1])
-	if net.ParseIP(ip) == nil {
+	last := xff[len(xff)-1]
+	ip, err := netip.ParseAddr(strings.TrimSpace(last[strings.LastIndexByte(last, ',')+1:]))
+	if err != nil {
 		return ""
 	}
-	return ip
+	return ip.String()
 }
 
 type recorder struct {

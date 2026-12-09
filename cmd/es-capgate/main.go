@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -24,7 +25,8 @@ import (
 	"github.com/matchory/es-capgate/internal/capgate"
 )
 
-// version is overridden at link time via `-ldflags="-X main.version=..."`.
+// version is set at link time with -ldflags="-X main.version=...". A build
+// that does not set it, such as go install, reports its module version.
 var version = "dev"
 
 type options struct {
@@ -57,7 +59,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&o.passThrough, "pass-through", false, "forward grantless requests that carry their own Authorization")
 	fs.BoolVar(&o.version, "version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "es-capgate: unexpected argument %q\n", fs.Arg(0))
+		return 2
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version = resolveVersion(version, info.Main.Version)
 	}
 	if o.version {
 		fmt.Fprintf(stdout, "es-capgate %s (%s)\n", version, runtime.Version())
@@ -78,6 +90,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// resolveVersion prefers the version the linker set, then the module version
+// go install records, and otherwise keeps "dev".
+func resolveVersion(linked, module string) string {
+	if linked != "dev" || module == "" || module == "(devel)" {
+		return linked
+	}
+	return module
 }
 
 func build(o *options, logger *slog.Logger) (*capgate.Gate, error) {

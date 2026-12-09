@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, o.socket, gate, logger) }()
 
@@ -131,5 +132,46 @@ func TestVersion(t *testing.T) {
 	var out bytes.Buffer
 	if code := run([]string{"-version"}, &out, io.Discard); code != 0 || !strings.HasPrefix(out.String(), "es-capgate ") {
 		t.Errorf("exit %d, output %q", code, out.String())
+	}
+}
+
+func TestRunExitCodes(t *testing.T) {
+	up := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(up.Close)
+	o := fixture(t, up)
+	valid := []string{
+		"-upstream", o.upstream, "-ca-file", o.caFile, "-password-file", o.passwordFile,
+		"-capability", o.capability, "-users", o.users,
+	}
+	for name, tc := range map[string]struct {
+		args []string
+		want int
+	}{
+		"help":                {[]string{"-h"}, 0},
+		"unknown flag":        {[]string{"-nope"}, 2},
+		"positional argument": {append(slices.Clone(valid), "stray"), 2},
+		"no password file":    {append(slices.Clone(valid), "-password-file", filepath.Join(t.TempDir(), "missing")), 2},
+		"empty users":         {append(slices.Clone(valid), "-users", " , "), 2},
+		"socket unreachable":  {append(slices.Clone(valid), "-socket", filepath.Join(t.TempDir(), "missing", "http.sock")), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			if got := run(tc.args, io.Discard, &stderr); got != tc.want {
+				t.Errorf("exit %d, want %d; stderr: %s", got, tc.want, stderr.String())
+			}
+		})
+	}
+}
+
+func TestVersionFromBuildInfo(t *testing.T) {
+	for _, tc := range []struct{ linked, module, want string }{
+		{"v1.2.3", "v9.9.9", "v1.2.3"},
+		{"dev", "v1.2.3", "v1.2.3"},
+		{"dev", "(devel)", "dev"},
+		{"dev", "", "dev"},
+	} {
+		if got := resolveVersion(tc.linked, tc.module); got != tc.want {
+			t.Errorf("resolveVersion(%q, %q) = %q, want %q", tc.linked, tc.module, got, tc.want)
+		}
 	}
 }
