@@ -8,14 +8,16 @@ before the code. Report vulnerabilities privately, as SECURITY.md describes.
 ## Development
 
 You need Go 1.27 or later and, for the workflow lint,
-[zizmor](https://docs.zizmor.sh/installation/). Every other tool is pinned
-in `go.mod`'s `tool` block or in the Makefile, so local runs match CI.
+[zizmor](https://docs.zizmor.sh/installation/) at the version `make
+zizmor-version` prints. Every other tool is pinned in `go.mod`'s `tool`
+block or in the Makefile, and CI runs the Makefile's targets, so local runs
+match CI.
 
 | Command | |
 |---|---|
 | `make check` | Everything CI gates on: lint, tests, govulncheck. Run it before pushing. |
 | `make test` | Tests with the race detector. |
-| `make lint` | golangci-lint, actionlint, zizmor. |
+| `make lint` | golangci-lint, actionlint, zizmor; `make lint-go` and `make lint-workflows` run each half. |
 | `make fmt` | Format the Go code in place. |
 | `make fuzz` | Fuzz the capability parser; `FUZZTIME=10m make fuzz` for longer. |
 | `make build`, `make deb` | A static binary, and a `.deb` around it, in `dist/`. |
